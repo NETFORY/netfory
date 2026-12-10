@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useWalletStore } from '@/store/wallet'
 import { openExplorerWallet } from '@/lib/explorer'
-import { cachedInfo, fromUnits, lastPrice, listTokens, tokenConfig, type TokenConfig, type TokenRow } from '@/wallet/tokens/api'
+import { cachedInfo, fromUnits, lastPrice, listTokens, pendingOps, settlePending, tokenConfig, type TokenConfig, type TokenRow } from '@/wallet/tokens/api'
 import { useTokT } from '@/wallet/tokens/t'
 import TokenLogo from '@/wallet/tokens/TokenLogo.vue'
 import TokenDetail from '@/wallet/tokens/TokenDetail.vue'
@@ -21,24 +21,37 @@ const pendingSym = computed(() => { try { return JSON.parse(localStorage.getItem
 
 // Последняя цена рынка по каждому токену → стоимость баланса в STH.
 const prices = ref<Record<string, bigint | null>>({})
-function loadPrices(r: TokenRow[]) { for (const x of r) lastPrice(x.id).then((p) => (prices.value = { ...prices.value, [x.id]: p })) }
+function loadPrices(r: TokenRow[], force = false) { for (const x of r) lastPrice(x.id, force).then((p) => (prices.value = { ...prices.value, [x.id]: p })) }
 const value = (r: TokenRow) => { const p = prices.value[r.id]; return p ? (BigInt(r.balance) * p) / 10n ** BigInt(r.decimals) : null }
 const totalSth = computed(() => (rows.value ?? []).reduce((a, r) => a + (value(r) ?? 0n), 0n))
-async function load() {
+async function load(force = false) {
   if (!address.value) return
   err.value = ''
   try {
     const [c, r] = await Promise.all([cfg.value ? Promise.resolve(cfg.value) : tokenConfig(), listTokens(address.value)])
     cfg.value = c
     rows.value = r
-    loadPrices(r)
+    loadPrices(r, force)
     if (sel.value) sel.value = r.find((x) => x.id === sel.value!.id) ?? sel.value
   } catch (e) {
     err.value = String((e as any)?.message ?? e)
     rows.value ??= []
   }
 }
-onMounted(load)
+onMounted(() => load())
+
+// Балансы не кэшируются навсегда: перечитываем при изменении живых балансов из стрима (кадр balance),
+// при подтверждении транзакций кошелька и по каждому новому блоку, пока ждём свою токен-операцию.
+let t: ReturnType<typeof setTimeout> | undefined
+const reload = (force = false) => { clearTimeout(t); t = setTimeout(() => load(force), 600) }
+const liveSig = computed(() => `${wallet.account?.balance}|${wallet.tokens.map((x) => `${x.id}:${x.balance}`).join(',')}|${wallet.transactions.filter((x) => x.confirmed).length}`)
+watch(liveSig, () => reload(true))
+async function checkPending() {
+  if (pendingOps.size && (await settlePending())) { reload(true); void wallet.refresh(true) }
+}
+watch(() => wallet.netHeight, checkPending)
+const iv = setInterval(() => { if (!wallet.streamLive) void checkPending() }, 8000) // без живого стрима — опрос
+onBeforeUnmount(() => { clearTimeout(t); clearInterval(iv) })
 watch(address, () => { screen.value = 'list'; sel.value = null; rows.value = null; load() })
 function open(r: TokenRow) { sel.value = r; screen.value = 'detail' }
 function created(id: string, symbol: string) {
@@ -51,7 +64,7 @@ const metaName = (r: TokenRow) => cachedInfo(r.id)?.meta?.name || ''
 
 <template>
   <div class="tk-root" data-testid="wallet-tokens-view">
-    <TokenDetail v-if="screen === 'detail' && sel && cfg" :row="sel" :cfg="cfg" :address="address" @back="screen = 'list'" @changed="load" />
+    <TokenDetail v-if="screen === 'detail' && sel && cfg" :row="sel" :cfg="cfg" :address="address" @back="screen = 'list'" @changed="reload()" />
     <TokenWizard v-else-if="screen === 'create' && cfg" :cfg="cfg" :address="address" @close="screen = 'list'; load()" @created="created" />
     <template v-else>
       <div class="tk-top">

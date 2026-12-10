@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, defineEmits, defineProps, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import NodePlanet from '@/components/NodePlanet.vue'
 import CircuitMap from '@/components/CircuitMap.vue'

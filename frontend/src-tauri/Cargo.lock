@@ -8500,7 +8500,7 @@ dependencies = [
 
 [[package]]
 name = "smartnet-client"
-version = "1.137.1"
+version = "1.137.2"
 dependencies = [
  "aes",
  "aes-gcm",

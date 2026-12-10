@@ -1,6 +1,6 @@
 [package]
 name = "smartnet-client"
-version = "1.137.1"
+version = "1.137.2"
 description = "NETFORY - SmartHoldem WEB4 P2P network"
 authors = ["SmartHoldem Developers"]
 edition = "2021"

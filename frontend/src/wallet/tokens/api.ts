@@ -223,9 +223,9 @@ export async function fetchHolders(id: string): Promise<TokenHolder[]> {
   return r.filter((h) => h.balance !== '0').sort((a, b) => (BigInt(b.balance) > BigInt(a.balance) ? 1 : -1))
 }
 /** Последняя рыночная цена (smartoshi за 1 целый токен) с кэшем на 5 минут; null — сделок не было. */
-export async function lastPrice(id: string): Promise<bigint | null> {
+export async function lastPrice(id: string, force = false): Promise<bigint | null> {
   const k = `sth_tok_px:${id}`
-  const c = cacheGet<string>(k, 5 * 60_000)
+  const c = force ? null : cacheGet<string>(k, 5 * 60_000)
   if (c !== null) return c ? BigInt(c) : null
   const t = (await fetchTrades(id, 1).catch(() => [])).sort((a, b) => tradeMs(b) - tradeMs(a))[0]
   const p = t?.pricePerToken && t.pricePerToken !== '0' ? t.pricePerToken : ''
@@ -244,11 +244,26 @@ export async function txConfirmations(txId: string): Promise<number> {
   try { return Number((await api(`/transactions/${txId}`))?.data?.confirmations ?? 0) } catch { return -1 }
 }
 
+/* ---------------- ожидание подтверждения своих операций ---------------- */
+// Отправленные токен-транзакции ждут блока; по подтверждению раздел перечитывает балансы (кэш балансов не вечный).
+export const pendingOps = new Map<string, number>()
+export function trackPending(txId: string) { pendingOps.set(txId, Date.now()) }
+/** Проверить ожидающие операции; true — хотя бы одна подтвердилась (или истекла через 10 мин). */
+export async function settlePending(): Promise<boolean> {
+  let any = false
+  for (const [id, at] of [...pendingOps]) {
+    const c = await txConfirmations(id)
+    if (c > 0 || Date.now() - at > 10 * 60_000) { pendingOps.delete(id); any = true }
+  }
+  return any
+}
+
 /* ---------------- операции ---------------- */
 export type TokenOp = 'ticker' | 'init' | 'transfer' | 'mint' | 'burn' | 'meta' | 'sell' | 'sell_v2' | 'buy' | 'cancel'
 export async function tokenOp(kind: TokenOp, asset: Record<string, unknown>, fee: string): Promise<string> {
   if (!isTauri) { await new Promise((r) => setTimeout(r, 700)); return Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('') }
   const r = await walletInvoke<{ id: string }>('token_op', { kind, asset, fee })
+  trackPending(r.id)
   return r.id
 }
 

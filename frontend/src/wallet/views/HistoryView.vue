@@ -19,7 +19,7 @@ const tokTxs = ref<HistTokenTx[]>([])
 const filter = ref<'all' | 'sth' | 'tok'>('all')
 async function loadTok() { if (wallet.address) tokTxs.value = await historyTokenTxs(wallet.address).catch(() => []) }
 onMounted(loadTok)
-watch(() => [wallet.address, wallet.transactions.length], loadTok)
+watch(() => [wallet.address, wallet.transactions.length, wallet.transactions.filter((x) => x.confirmed).length, wallet.tokens.map((x) => x.balance).join()], loadTok)
 type Row = { k: 'sth'; ts: number; tx: (typeof wallet.transactions)[number] } | { k: 'tok'; ts: number; tx: HistTokenTx }
 const rows = computed<Row[]>(() => {
   const a: Row[] = filter.value === 'tok' ? [] : wallet.transactions.map((tx) => ({ k: 'sth' as const, ts: tx.timestamp, tx }))

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineEmits, defineProps, onMounted, ref } from 'vue'
+import { computed, defineEmits, defineProps, onMounted, ref, watch } from 'vue'
 import { openExplorerTx, openExplorerWallet } from '@/lib/explorer'
 import { cachedInfo, fromUnits, lastPrice, tokenInfo, tokenTxs, type TokenConfig, type TokenInfo, type TokenRow, type TokenTx } from './api'
 import { useTokT } from './t'
@@ -36,7 +36,9 @@ async function load() {
   txs.value = t.status === 'fulfilled' ? t.value : []
   loading.value = false
 }
-function done(id: string) { mode.value = ''; note.value = `${tt('sent')}: ${id.slice(0, 10)}…`; emit('changed'); setTimeout(load, 4000) }
+function done(id: string) { mode.value = ''; note.value = `${tt('sent')}: ${id.slice(0, 10)}…`; emit('changed') }
+// Родитель перечитал балансы (новый блок / подтверждение) — обновляем карточку и операции.
+watch(() => props.row.balance, () => { load(); lastPrice(props.row.id, true).then((p) => (price.value = p)) })
 onMounted(() => { load(); lastPrice(props.row.id).then((p) => (price.value = p)) })
 function ago(ms: number) {
   if (!ms) return ''
